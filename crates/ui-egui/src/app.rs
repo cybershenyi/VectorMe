@@ -499,6 +499,16 @@ impl VectorcraftApp {
 
     /// A window's raw input, before egui and the keys read it (the host's `raw_input_hook`).
     pub fn raw_input(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        // Option-7 can report a layout-dependent symbol. Keep shortcut routing
+        // in the normal keymap so modal guards and custom bindings still apply.
+        #[cfg(target_os = "macos")]
+        for event in &mut raw.events {
+            if let egui::Event::Key { key, physical_key: Some(egui::Key::Num7), modifiers, .. } = event
+                && modifiers.mac_cmd && modifiers.alt && !modifiers.shift && !modifiers.ctrl
+            {
+                *key = egui::Key::Num7;
+            }
+        }
         // AppKit consumes the key-down and winit can already have queued its key-up.
         // Poll before the runtime orders the press and release in this frame's input.
         if let Some(menu) = self.services.native_menu.as_mut() {

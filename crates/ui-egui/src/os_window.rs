@@ -36,8 +36,7 @@ pub const NIGHTLY_APP_ID: &str = "ai.storyteller.vectorcraft.nightly-v1";
 
 /// Stable's name; `nightly`'s differs so the two are told apart in the Dock, the taskbar and menus.
 /// The fork's own name keeps it apart from the upstream app's.
-pub const APP_NAME: &str = if BETA { "VectorNoHelp Beta" } else { "VectorNoHelp" };
-const CHINESE_NAME: &str = if BETA { "Vector不求人 Beta" } else { "Vector不求人" };
+pub const APP_NAME: &str = if BETA { "VectorMe Beta" } else { "VectorMe" };
 pub const NIGHTLY_APP_NAME: &str = "VectorCraft Nightly";
 
 /// Immutable startup identity. The desktop selects it before any UI or runtime service is created.
@@ -85,12 +84,7 @@ pub const fn name_for(identity: LaunchIdentity) -> &'static str {
 }
 
 pub fn name() -> &'static str {
-    localized_name(identity(), crate::i18n::current())
-}
-
-fn localized_name(identity: LaunchIdentity, lang: crate::i18n::Lang) -> &'static str {
-    use crate::i18n::LangExt as _;
-    if identity == LaunchIdentity::Stable && lang.code().starts_with("zh") { CHINESE_NAME } else { name_for(identity) }
+    name_for(identity())
 }
 
 /// Whether the stable services (the updater, the control channel, the shared suite state) may run.
@@ -128,12 +122,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn product_name_follows_the_interface_language() {
-        use crate::i18n::{Lang, LangExt as _};
-        let zh = Lang::from_code("zh-hans").unwrap();
-        assert_eq!(localized_name(LaunchIdentity::Stable, zh), if BETA { "Vector不求人 Beta" } else { "Vector不求人" });
-        assert_eq!(localized_name(LaunchIdentity::Stable, Lang::EN), if BETA { "VectorNoHelp Beta" } else { "VectorNoHelp" });
-        assert_eq!(localized_name(LaunchIdentity::NightlyV1, zh), NIGHTLY_APP_NAME);
+    fn product_name_is_shared_across_languages() {
+        assert_eq!(name_for(LaunchIdentity::Stable), if BETA { "VectorMe Beta" } else { "VectorMe" });
+        assert_eq!(name_for(LaunchIdentity::NightlyV1), NIGHTLY_APP_NAME);
     }
 
     #[test]

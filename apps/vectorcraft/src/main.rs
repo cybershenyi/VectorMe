@@ -274,7 +274,7 @@ struct App {
 const USAGE: &str = "\
 Usage: vectorcraft [options] [files…]
 
-Opens the VectorCraft desktop app with the given files.
+Opens the VectorMe desktop app with the given files.
 
 Options:
   --control <port>               Start the localhost JSON-lines control server on <port>
@@ -362,9 +362,9 @@ fn read_command_line(
             "--version" => {
                 // A nightly says what it is, like the early answer; a stable build's line is unchanged.
                 let line = match build_flavor::COMPILED {
-                    build_flavor::BuildFlavor::Stable => format!("vectorcraft {}\n", vectorcraft_ui_egui::os_window::version()),
+                    build_flavor::BuildFlavor::Stable => format!("VectorMe {}\n", vectorcraft_ui_egui::os_window::version()),
                     build_flavor::BuildFlavor::NightlyV1 => {
-                        format!("VectorCraft {}\n", build_flavor::version(build_flavor::COMPILED, vectorcraft_ui_egui::os_window::version()))
+                        format!("VectorMe {}\n", build_flavor::version(build_flavor::COMPILED, vectorcraft_ui_egui::os_window::version()))
                     }
                 };
                 let _ = std::io::Write::write_all(&mut std::io::stdout(), line.as_bytes());
@@ -477,7 +477,7 @@ fn report_launch_profile_error(error: &str) {
 
 fn write_nightly_version() {
     use std::io::Write as _;
-    let line = format!("VectorCraft {}\n", build_flavor::version(build_flavor::COMPILED, env!("VECTORCRAFT_BUILT_VERSION")));
+    let line = format!("VectorMe {}\n", build_flavor::version(build_flavor::COMPILED, env!("VECTORCRAFT_BUILT_VERSION")));
     let _ = std::io::stdout().write_all(line.as_bytes());
 }
 
@@ -557,7 +557,7 @@ fn agents_link(ctx: &egui::Context, control_port: Option<u16>, launched: Option<
         agent_settings::write_settings(&save_dir, settings, connect_agents)
             .map_err(|e| format!("couldn't save the agent settings in {}: {e}", save_dir.display()))
     });
-    let version = format!("VectorCraft {}", env!("VECTORCRAFT_BUILT_VERSION"));
+    let version = format!("VectorMe {}", env!("VECTORCRAFT_BUILT_VERSION"));
     // Settings and consent from one read of the file, read again whenever another window saves, so
     // a revoke there stops this window's link too.
     let ((settings, connect_agents), reload) = agent_settings::read_and_follow(&dir);
@@ -606,7 +606,7 @@ fn previous_nightly_session_was_unclean(nightly: bool) -> bool {
 
 /// The first log lines: the version and channel, then a nightly's profile root.
 fn log_startup(nightly: bool) {
-    log::info!("VectorCraft {} ({})", vectorcraft_ui_egui::os_window::version(), channel_name());
+    log::info!("VectorMe {} ({})", vectorcraft_ui_egui::os_window::version(), channel_name());
     if nightly {
         log::info!("nightly profile: {}", nightly_root().map(|root| root.display().to_string()).unwrap_or_default());
     }
@@ -710,7 +710,7 @@ fn main() -> std::process::ExitCode {
     if let Some(logger) = logger {
         match log_dir().filter(|_| prefs_enabled()) {
             Some(dir) => match logging::attach(logger, &dir) {
-                Ok(path) => log::info!("VectorCraft {}, log file {}", vectorcraft_ui_egui::os_window::version(), path.display()),
+                Ok(path) => log::info!("VectorMe {}, log file {}", vectorcraft_ui_egui::os_window::version(), path.display()),
                 // Standard error only by now (`attach_dir` gave up on the file); unlike `eprintln!`, never panics.
                 Err(e) => log::warn!("no log file: {e}"),
             },

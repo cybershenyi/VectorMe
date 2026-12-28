@@ -191,7 +191,7 @@ pub(crate) fn show(app: &mut VectorcraftApp, ctx: &egui::Context) {
                 ui.label(tl!("PDF metadata"));
                 ui.radio_value(choice, Policy::Original, tl!("Keep original PDF metadata and encryption"));
                 ui.radio_value(choice, Policy::Clear, tl!("Remove document metadata"));
-                ui.radio_value(choice, Policy::VectorCraft, tl!("Use VectorCraft metadata"));
+                ui.radio_value(choice, Policy::VectorCraft, tl!("Use VectorMe metadata"));
                 if *choice != Policy::Original {
                     ui.label(tl!("The exported copy will not be encrypted."));
                 }

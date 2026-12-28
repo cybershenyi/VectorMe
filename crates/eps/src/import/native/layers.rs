@@ -149,7 +149,7 @@ pub fn layered_ai_from(
         all.push(format!("{LAYERS_UNREAD} from its editing data ({why}): they come from its PDF part"));
         all
     };
-    let AiLayers { data, structure, alone, mut text, page_widths, bounding_source } = layers;
+    let AiLayers { data, structure, alone, mut text, page_widths, bounding_source, prefer_page_text } = layers;
     let data = match data {
         Ok(data) => data,
         Err(why) => return (visible, unread(warnings, &why), false),
@@ -251,6 +251,13 @@ pub fn layered_ai_from(
     }
     match built {
         Ok((mut done, notes)) => {
+            // A private story can already include a fragment that the paint-order
+            // fallback also inserted as loose page text. Keep the PDF page in that case.
+            if prefer_page_text && !trust && !outlined && notes.iter().any(|w| w == super::plan::AMBIGUOUS_TYPE_ORDER)
+                && extra_visible_type(&visible, &done)
+            {
+                return from_pdf_part(visible, warnings, "ambiguous text assignment added visible characters", layers_read);
+            }
             done.setup.bleed = visible.setup.bleed;
             if let Some((_, crop)) = comparison
                 && let [board] = done.artboards.as_mut_slice()
@@ -378,10 +385,10 @@ pub fn ai_layers_alone_decoded(
 ) -> Result<(Document, Vec<String>), AiLayers> {
     let data = match decoded {
         Ok(data) => data,
-        Err(why) => return Err(AiLayers { data: Err(why), structure: None, alone: None, text: Box::default(), page_widths, bounding_source: None }),
+        Err(why) => return Err(AiLayers { data: Err(why), structure: None, alone: None, text: Box::default(), page_widths, prefer_page_text: false, bounding_source: None }),
     };
     if !has_layers(&data) {
-        return Err(AiLayers { data: Ok(data), structure: None, alone: None, text: Box::default(), page_widths, bounding_source: None });
+        return Err(AiLayers { data: Ok(data), structure: None, alone: None, text: Box::default(), page_widths, prefer_page_text: false, bounding_source: None });
     }
     // An image past the hard limits is read as an unread box, which the PDF part's art replaces.
     let mut structure = match ai::read_over_page(&data, false, names) {
@@ -393,7 +400,7 @@ pub fn ai_layers_alone_decoded(
                 alone: None,
                 text: Box::default(),
                 page_widths,
-                bounding_source: None,
+                prefer_page_text: false, bounding_source: None,
             });
         }
     };
@@ -404,18 +411,19 @@ pub fn ai_layers_alone_decoded(
     // layers open alone as they would have, the envelopes keeping their drawn art ([`layered_ai_from`]).
     if structure.warped_type.has_envelopes() && alone_scale(&structure, &data, pages, unit, &mut text).is_some() {
         let alone = Some((pages.to_vec(), unit));
-        return Err(AiLayers { data: Ok(data), structure: Some(Ok(Box::new(structure))), alone, text, page_widths, bounding_source: None });
+        return Err(AiLayers { data: Ok(data), structure: Some(Ok(Box::new(structure))), alone, text, page_widths, prefer_page_text: false, bounding_source: None });
     }
     match build_without_page(structure, &data, pages, unit, &mut text) {
         Ok(Ok((doc, notes))) => Ok((doc, notes)),
-        Ok(_) => Err(AiLayers { data: Ok(data), structure: None, alone: None, text, page_widths, bounding_source: None }),
-        Err(structure) => Err(AiLayers { data: Ok(data), structure: Some(Ok(structure)), alone: None, text, page_widths, bounding_source: None }),
+        Ok(_) => Err(AiLayers { data: Ok(data), structure: None, alone: None, text, page_widths, prefer_page_text: false, bounding_source: None }),
+        Err(structure) => Err(AiLayers { data: Ok(data), structure: Some(Ok(structure)), alone: None, text, page_widths, prefer_page_text: false, bounding_source: None }),
     }
 }
 
 /// A `.ai`'s editing copy decoded, and its layers read when they were, for [`layered_ai_from`]:
 /// what [`ai_layers_alone`] read isn't decoded or read again.
 pub struct AiLayers {
+    prefer_page_text: bool,
     bounding_source: Option<Box<Rect>>,
     /// The editing copy decoded, or why it can't be.
     data: Result<Vec<u8>, String>,
@@ -432,6 +440,12 @@ pub struct AiLayers {
 }
 
 impl AiLayers {
+    /// For PDF documents the painted page is authoritative when recovering text is ambiguous.
+    pub fn prefer_page_text(mut self, value: bool) -> Self {
+        self.prefer_page_text = value;
+        self
+    }
+
     /// The editing copy `private` (as [`layered_ai`] takes it), decoded.
     pub fn decode(private: &[u8]) -> Self {
         Self::decoded(ai::decode_private(private))
@@ -440,7 +454,7 @@ impl AiLayers {
     /// An editing copy already decoded (`decoded`, as [`decode_ai_private`] gives it, or why it
     /// can't be).
     pub fn decoded(decoded: Result<Vec<u8>, String>) -> Self {
-        Self { data: decoded, structure: None, alone: None, text: Box::default(), page_widths: Default::default(), bounding_source: None }
+        Self { data: decoded, structure: None, alone: None, text: Box::default(), page_widths: Default::default(), prefer_page_text: false, bounding_source: None }
     }
 
     /// Keep the original PDF frame available when the output is cropped to painted bounds.
@@ -897,4 +911,15 @@ mod closed_ends_tests {
         open.line_to((50.0, 50.0));
         assert!(!closed_where_ends_meet(PathData::from_bezpath(&open)).subpaths[0].closed);
     }
+}
+
+fn extra_visible_type(page: &Document, layers: &Document) -> bool {
+    fn count(nodes: &[Arc<Node>]) -> usize {
+        nodes.iter().filter(|n| n.visible).map(|n| match &n.kind {
+            NodeKind::Text(t) => t.plain_text().chars().filter(|c| !c.is_whitespace()).count(),
+            _ => n.children().map_or(0, |children| count(children)),
+        }).sum()
+    }
+    let original = count(&page.layers);
+    original > 0 && count(&layers.layers) > original
 }

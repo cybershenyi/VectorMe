@@ -126,7 +126,7 @@ pub(crate) fn check(app: &mut VectorcraftApp) -> Result<Value, String> {
                 if !h.is_open::<HostedAlert>() {
                     h.open(HostedAlert::new(Alert::new(
                         crate::os_window::name().to_string(),
-                        tl!("Download VectorNoHelp updates from GitHub Releases.").to_string(),
+                        tl!("Download VectorMe updates from GitHub Releases.").to_string(),
                     )));
                 }
             });

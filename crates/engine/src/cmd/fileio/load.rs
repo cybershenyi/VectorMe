@@ -569,7 +569,7 @@ pub fn load_with(name: &str, bytes: &[u8], opts: &LoadOptions) -> Result<Loaded>
                             None => {
                                 let layers = layers
                                     .or_else(|| private.map(|p| vectorcraft_eps::AiLayers::decoded(p).with_page_widths(widths())))
-                                    .map(|layers| layers.with_bounding_source(r.bounding_source));
+                                    .map(|layers| layers.prefer_page_text(format.id == "pdf").with_bounding_source(r.bounding_source));
                                 through_editing_data(layers, opts, r.document, r.warnings, r.user_unit)
                             }
                         };

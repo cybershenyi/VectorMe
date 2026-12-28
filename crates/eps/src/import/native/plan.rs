@@ -648,7 +648,7 @@ pub(super) fn plan(
             }
         }
         if !spare.is_empty() && spare.len() != loose.len() {
-            warn.push("the text is on the layers in the order the page paints it, so a text object may be in another group than it was".into());
+            warn.push(AMBIGUOUS_TYPE_ORDER.into());
         }
     }
     fill_hidden(infos, stories, &mut content, hidden);
@@ -766,3 +766,5 @@ mod tests {
         assert_eq!(region, Some(want));
     }
 }
+
+pub(super) const AMBIGUOUS_TYPE_ORDER: &str = "the text is on the layers in the order the page paints it, so a text object may be in another group than it was";

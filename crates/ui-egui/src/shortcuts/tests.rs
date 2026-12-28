@@ -2221,3 +2221,24 @@ fn a_key_runs_a_ui_command_whose_params_are_all_optional() {
         assert!(dialog_kind(&app).is_some() || !app.ui.status.is_empty(), "{id}: the key opens a dialog or reports why not");
     }
 }
+
+#[test]
+fn command_option_seven_releases_selected_mask_and_direct_child() {
+    for direct in [false, true] {
+        let mut app = app_with_a_selected_rectangle();
+        let child = app.run("shape.rectangle", json!({"x": 20, "y": 20, "width": 10, "height": 10})).unwrap()["id"].as_u64().unwrap();
+        app.run("select.all", json!({})).unwrap();
+        let group = NodeId(app.run("object.clippingMask.make", json!({})).unwrap()["id"].as_u64().unwrap());
+        if direct {
+            app.run("select.set", json!({"ids": [child]})).unwrap();
+        }
+        let ctx = ready(&mut app);
+        focus_canvas(&mut app, &ctx);
+        let clipped = |app: &VectorcraftApp| app.session.doc().unwrap().doc.node(group).unwrap().clips();
+        assert!(clipped(&app));
+        key_frame(&mut app, &ctx, tap(Key::Num7, cmd() | Modifiers::ALT));
+        assert!(!clipped(&app));
+        app.run("edit.undo", json!({})).unwrap();
+        assert!(clipped(&app));
+    }
+}

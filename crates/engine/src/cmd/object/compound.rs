@@ -253,7 +253,24 @@ pub(super) fn clip_make(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 pub(super) fn clip_release(s: &mut Session, _: &Value) -> Result<Value> {
-    let ids = selected_roots(s)?;
+    let mut ids = selected_roots(s)?;
+    // A direct selection inside a mask targets its nearest clipping group.
+    let doc = &s.doc()?.doc;
+    for id in &mut ids {
+        if stray_clipping_path(doc, *id) {
+            continue;
+        }
+        let mut current = Some(*id);
+        while let Some(node) = current {
+            if doc.node(node).is_some_and(Node::clips) {
+                *id = node;
+                break;
+            }
+            current = doc.position(node).and_then(|(parent, _, _)| parent);
+        }
+    }
+    ids.sort_unstable_by_key(|id| id.0);
+    ids.dedup();
     // With no clip group and no stray clipping path selected, the document and its undo history
     // stay as they are.
     let d = &s.doc()?.doc;

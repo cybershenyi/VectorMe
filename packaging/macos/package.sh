@@ -38,31 +38,33 @@ esac
 export MACOSX_DEPLOYMENT_TARGET=11.0
 IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 # Keep the fork and its beta separate from the upstream installation.
-APP_NAME="VectorNoHelp"
-ZH_NAME="Vector不求人"
+APP_NAME="VectorMe"
+ZH_NAME="VectorMe"
 if [[ -n "${VECTORCRAFT_BETA:-}" ]]; then
   APP_NAME+=" Beta"
   ZH_NAME+=" Beta"
 fi
-APP_EXECUTABLE="${VECTORCRAFT_APP_EXECUTABLE:-VectorNoHelp}"
+APP_EXECUTABLE="${VECTORCRAFT_APP_EXECUTABLE:-VectorMe}"
 BUNDLE_ID="${VECTORCRAFT_BUNDLE_ID:-com.cybershenyi.vectorcraft${VECTORCRAFT_BETA:+.beta}}"
 DOC_UTI="${VECTORCRAFT_DOC_UTI:-com.cybershenyi.vectorcraft.document}"
 SHORT_VERSION="${VECTORCRAFT_SHORT_VERSION:-${VERSION%%-*}}"
 WORK="$CARGO_TARGET_DIR/macos-package-${VERSION//[^a-zA-Z0-9.-]/_}"
 APP="$WORK/$APP_NAME.app"
-DMG="$DIST/VectorNoHelp-$VERSION-macos-$ARCH.dmg"
+DMG="$DIST/VectorMe-$VERSION-macos-$ARCH.dmg"
 CLI_ZIP="$DIST/vectorcraft-cli-$VERSION-macos-$ARCH.zip"
 
 NOTARIZE=0
 if [[ "$IDENTITY" = "-" ]]; then
   warn "macOS: ad-hoc signing (no MACOS_SIGN_IDENTITY); artifacts are not notarized"
+elif [[ -n "${NOTARY_PROFILE:-}" ]]; then
+  NOTARIZE=1
 elif [[ -n "${APPLE_ID:-}" ]] && [[ -n "${APPLE_PASSWORD:-}" ]] && [[ -n "${APPLE_TEAM_ID:-}" ]]; then
   NOTARIZE=1
 else
   warn "macOS: APPLE_ID / APPLE_PASSWORD / APPLE_TEAM_ID incomplete; signed but not notarized"
 fi
 
-echo "==> VectorCraft $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTARIZE"
+echo "==> VectorMe $VERSION for macOS ($ARCH), identity: $IDENTITY, notarize: $NOTARIZE"
 
 # ---- build -------------------------------------------------------------------------------------
 if [[ "$SKIP_BUILD" = 0 ]]; then
@@ -107,14 +109,19 @@ sign() {
 notarize() {
   local file="$1" out id status
   echo "==> notarizing $(basename "$file") (this can take a few minutes)"
-  out="$(xcrun notarytool submit "$file" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
-    --team-id "$APPLE_TEAM_ID" --wait --timeout 1h --output-format json)" || true
+  local auth=()
+  if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    auth=(--keychain-profile "$NOTARY_PROFILE")
+  else
+    auth=(--apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID")
+  fi
+  out="$(xcrun notarytool submit "$file" "${auth[@]}" --wait --timeout 1h --output-format json)" || true
   echo "$out"
   id="$(printf '%s' "$out" | plutil -extract id raw -o - - 2>/dev/null || true)"
   status="$(printf '%s' "$out" | plutil -extract status raw -o - - 2>/dev/null || true)"
   if [[ "$status" != "Accepted" ]]; then
     if [[ -n "$id" ]]; then
-      xcrun notarytool log "$id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" || true
+      xcrun notarytool log "$id" "${auth[@]}" || true
     fi
     echo "error: notarization of $(basename "$file") failed (status: ${status:-unknown})" >&2
     exit 1
@@ -144,12 +151,14 @@ cp "$WORK/bin/vectorcraft" "$APP/Contents/MacOS/$APP_EXECUTABLE"
 # The CLI too, beside the app: the ArtCraft Launcher finds `vectorcraft-cli` next to the app's
 # executable and registers `vectorcraft-cli mcp` for agents.
 cp "$WORK/bin/vectorcraft-cli" "$APP/Contents/MacOS/vectorcraft-cli"
-cp "$ROOT/assets/app-icon/vectornohelp.icns" "$APP/Contents/Resources/VectorCraft.icns"
+cp "$ROOT/assets/app-icon/vectornohelp.icns" "$APP/Contents/Resources/VectorMe.icns"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
   -e "s/@BUILD_SHA@/${VECTORCRAFT_BUILD_SHA:-unknown}/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
 # The template carries the upstream identity; the fork's names and bundle id are set here.
 plist() { /usr/libexec/PlistBuddy -c "$1" "$APP/Contents/Info.plist"; }
+plist "Set :CFBundleIconFile VectorMe"
+plist "Set :UTExportedTypeDeclarations:0:UTTypeIconFile VectorMe"
 plist "Set :CFBundleDisplayName \"$APP_NAME\""
 plist "Set :CFBundleName \"$APP_NAME\""
 plist "Set :CFBundleExecutable \"$APP_EXECUTABLE\""
@@ -184,8 +193,8 @@ sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"
 
 if [[ "$NOTARIZE" = 1 ]]; then
-  ditto -c -k --keepParent "$APP" "$WORK/VectorCraft-notarize.zip"
-  notarize "$WORK/VectorCraft-notarize.zip"
+  ditto -c -k --keepParent "$APP" "$WORK/VectorMe-notarize.zip"
+  notarize "$WORK/VectorMe-notarize.zip"
   stapler_retry staple "$APP"
   stapler_retry validate "$APP"
   spctl --assess --type execute -vvv "$APP"
@@ -225,7 +234,7 @@ hdiutil_retry create create -srcfolder "$STAGE" -volname "$APP_NAME" -fs HFS+ -f
 sign "$DMG"
 codesign --verify --strict --verbose=2 "$DMG"
 # The app inside the image must still pass --strict, so a makehybrid-style regression can't ship.
-MOUNT="$(mktemp -d /private/tmp/vectornohelp-check.XXXXXX)"
+MOUNT="$(mktemp -d /private/tmp/vectorme-check.XXXXXX)"
 trap 'rmdir "$MOUNT" 2>/dev/null || true' EXIT
 hdiutil_retry attach attach -nobrowse -readonly -mountpoint "$MOUNT" "$DMG" >/dev/null
 if ! codesign --verify --strict --deep --verbose=2 "$MOUNT/$APP_NAME.app"; then
@@ -239,6 +248,8 @@ if [[ "$NOTARIZE" = 1 ]]; then
   stapler_retry validate "$DMG"
   spctl --assess --type open --context context:primary-signature -vvv "$DMG"
 fi
+
+if [[ "${MACOS_APP_ONLY:-0}" = 1 ]]; then exit 0; fi
 
 # ---- CLI ---------------------------------------------------------------------------------------
 echo "==> building $CLI_ZIP"
