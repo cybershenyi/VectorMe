@@ -20,15 +20,20 @@ const MAX_SETTINGS_FILE: u64 = 64 * 1024;
 /// The agent settings saved in `dir` and “Let AI agents use this window” (`connectAgents`), both
 /// from one read of the file, so a save from another window between two reads can't mix them. The
 /// defaults when nothing is saved or the file can't be read, so neither the app nor the CLI fails
-/// over them; one bad value resets only itself. “Let AI agents use this window” is off unless it is
-/// saved as true: off by default, for a file from before the setting and for a value that isn't
-/// true or false.
+/// over them; one bad value resets only itself. Enable new profiles, respecting explicit opt-outs and failing closed on errors.
 pub fn read_agents(dir: &Path) -> (AgentSettings, bool) {
-    let Some(saved) = read_saved(dir) else { return (AgentSettings::default(), false) };
-    let connect_agents = saved.get(CONNECT_AGENTS).and_then(Value::as_bool).unwrap_or(false);
+    let Some(saved) = read_saved(dir) else { return (AgentSettings::default(), matches!(dir.join(SETTINGS_FILE).try_exists(), Ok(false))) };
+    let connect_agents = saved.get(CONNECT_AGENTS).and_then(Value::as_bool).unwrap_or_else(|| !saved.contains_key(CONNECT_AGENTS));
     let mut settings = AgentSettings::default();
     for (key, value) in saved {
-        let Ok(Value::Object(mut one)) = serde_json::to_value(&settings) else { continue };
+        let mut one = match serde_json::to_value(&settings) {
+            Ok(Value::Object(one)) => one,
+            Ok(_) => continue,
+            Err(e) => {
+                log::warn!("agent settings: couldn't read the current values while merging {key}: {e}");
+                continue;
+            }
+        };
         if one.contains_key(&key) {
             one.insert(key, value);
             if let Ok(next) = serde_json::from_value(Value::Object(one)) {
@@ -118,7 +123,7 @@ mod tests {
     #[test]
     fn saved_settings_read_back_and_bad_values_reset_alone() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(read_agents(dir.path()), (AgentSettings::default(), false));
+        assert_eq!(read_agents(dir.path()), (AgentSettings::default(), true));
         let mut settings = AgentSettings::default();
         settings.read_root = "/in".into();
         settings.when_app_closed = WhenAppClosed::Headless;
@@ -139,7 +144,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join(SETTINGS_FILE);
         for (text, on) in [
-            (r#"{"controlPort": 7979}"#, false),
+            (r#"{"controlPort": 7979}"#, true),
             (r#"{"controlPort": 7979, "connectAgents": "yes"}"#, false),
             (r#"{"controlPort": 0, "connectAgents": true}"#, true),
         ] {

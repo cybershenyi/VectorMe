@@ -4,6 +4,7 @@
 
 基于 [VectorCraft](https://github.com/storytold/vectorcraft) 的矢量绘图和 PDF 编辑工具，按照我自己的工作流，做了一些小小的优化，尤其是对于中文的PDF，可能不会长期更新，因为感觉大部分功能都被隔壁Figcraft所替代了。
 
+- 点击顶栏 MCP，把指令粘贴给 AI，再补充任务。客户端需先通过应用自带的 `vectorcraft-cli mcp` 接入本机服务。AI 控制默认开启，可在偏好设置中关闭。
 - 打开和编辑 PDF，减少部分中英文混排文件的文字重影。
 - Mac 按 ⌘7 创建剪贴蒙版，按 ⌘⌥7 解除。Windows 对应 Ctrl+7 和 Ctrl+Alt+7。
 - 双击文档标签或右键选择「重命名」即可修改名称。

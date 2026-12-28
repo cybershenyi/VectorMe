@@ -9,13 +9,25 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vectorcraft_engine::cancel;
+use vectorcraft_engine::{cancel, font_folder_warning_count, font_folder_warnings};
 
 use crate::backend::Backend;
+
+struct DocumentBackend<'a>(&'a mut dyn Backend, Value);
+impl Backend for DocumentBackend<'_> {
+    fn call(&mut self, method: &str, mut params: Value) -> Result<Value, String> {
+        if params.is_null() { params = json!({}); }
+        params.as_object_mut().ok_or("Expected object parameters")?.insert("__vectorMeDocument".into(), self.1.clone());
+        self.0.call(method, params)
+    }
+    fn has_ui(&self) -> bool { self.0.has_ui() }
+    fn ui(&self) -> Result<bool, String> { self.0.ui() }
+    fn describe(&self) -> String { self.0.describe() }
+}
 use crate::intake::{Job, Message, Shared, read_loop};
 use crate::prompts;
 use crate::resources;
-use crate::tools::{call_tool, tool_definitions};
+use crate::tools::{ToolResult, call_tool, tool_definitions};
 
 /// The MCP revision we implement.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -106,6 +118,9 @@ pub struct Server {
     /// Whether this server's client asked for log records (`logging/setLevel`). The queue is
     /// process-wide, so a server whose client didn't ask leaves it to the one that did.
     logging: bool,
+    /// How many of the font folder warnings ([`vectorcraft_engine::font_folder_warnings`]) this
+    /// server's tool results have carried.
+    font_folder_warnings_reported: usize,
     busy_after: Duration,
     clock: Clock,
 }
@@ -127,13 +142,23 @@ pub(crate) fn error_with(id: Value, code: i64, message: impl Into<String>, data:
 pub(crate) fn stateless_request(method: &str, params: &Value) -> Option<Result<Value, (i64, String)>> {
     Some(match method {
         "ping" => Ok(json!({})),
-        "tools/list" => Ok(json!({"tools": tool_definitions()})),
+        "tools/list" => {
+            let mut tools = tool_definitions();
+            for tool in &mut tools {
+                tool["inputSchema"]["properties"]["vectorMeDocument"] = json!({"type":"string","minLength":1,"description":"VectorMe open document ID from the copied MCP prompt. Include on every call for that document."});
+            }
+            Ok(json!({"tools": tools}))
+        },
         "resources/list" => Ok(resources::list()),
         "resources/templates/list" => Ok(resources::templates()),
         "prompts/list" => Ok(prompts::list()),
         "prompts/get" => {
             let name = params.get("name").and_then(Value::as_str);
-            let args = params.get("arguments").cloned().unwrap_or(Value::Null);
+            let mut args = params.get("arguments").cloned().unwrap_or(Value::Null);
+                let target = args.as_object_mut().and_then(|m| m.remove("vectorMeDocument"));
+                if target.as_ref().is_some_and(|v| v.as_str().unwrap_or("").is_empty()) {
+                    return Err((INVALID_PARAMS, "Invalid vectorMeDocument".into()));
+                }
             match name {
                 Some(name) => prompts::get(name, &args).map_err(|e| (INVALID_PARAMS, e)),
                 None => Err((INVALID_PARAMS, "missing prompt `name`".to_string())),
@@ -240,6 +265,7 @@ impl Server {
             initialized: false,
             modern: Arc::new(AtomicBool::new(false)),
             logging: false,
+            font_folder_warnings_reported: 0,
             busy_after: DEFAULT_BUSY_AFTER,
             clock: system_clock(),
         }
@@ -348,10 +374,12 @@ impl Server {
     fn run(&mut self, m: Message, out: &SyncSender<String>) {
         let Message { value, key, token, .. } = m;
         let sink = key.is_some().then(|| progress_sink(out.clone(), &value, self.clock.clone())).flatten();
+        let warnings_reported = self.font_folder_warnings_reported;
         let reply = cancel::scope(&token, sink, || self.handle_parsed(value));
         // A cancelled request gets no reply (MCP: the receiver should not answer it). A call that
         // finished before it noticed is dropped the same way: the client has stopped waiting.
         if key.is_some() && token.is_cancelled() {
+            self.font_folder_warnings_reported = warnings_reported;
             return;
         }
         if let Some(reply) = reply {
@@ -450,7 +478,7 @@ impl Server {
                         "completions": {},
                         "logging": {},
                     },
-                    "serverInfo": {"name": "vectorcraft", "title": "VectorCraft", "version": env!("CARGO_PKG_VERSION")},
+                    "serverInfo": {"name": "vectorcraft", "title": "VectorMe", "version": env!("CARGO_PKG_VERSION")},
                     "instructions": format!("{INSTRUCTIONS} Backend: {}.", self.backend.describe()),
                 }))
             }
@@ -460,10 +488,19 @@ impl Server {
                 if let Some(arguments) = args.as_object() {
                     crate::tools::check_tool_arguments(name, arguments).map_err(|e| (INVALID_PARAMS, e))?;
                 }
-                let result = call_tool(self.backend.as_mut(), name, &args);
+                let mut result = if let Some(id) = target {
+                    call_tool(&mut DocumentBackend(self.backend.as_mut(), id), name, &args)
+                } else {
+                    call_tool(self.backend.as_mut(), name, &args)
+                };
                 match result.script_busy() {
                     Some(message) => Err((SERVER_BUSY, message)),
-                    None => Ok(result.to_value()),
+                    None => {
+                        if font_folder_warning_count() > self.font_folder_warnings_reported && matches!(self.backend.ui(), Ok(false)) {
+                            self.report_font_folder_warnings(&mut result, &font_folder_warnings());
+                        }
+                        Ok(result.to_value())
+                    }
                 }
             }
             "resources/read" => {
@@ -492,6 +529,16 @@ impl Server {
                 Ok(json!({}))
             }
             other => Err((METHOD_NOT_FOUND, format!("method not found: {other}"))),
+        }
+    }
+
+    /// Adds the font folder warnings this server has not reported yet to `result`, as one text item
+    /// that starts with "Font folder:" and lists each on its own line. `warnings` is the whole list,
+    /// whose earlier entries were reported before.
+    pub(crate) fn report_font_folder_warnings(&mut self, result: &mut ToolResult, warnings: &[String]) {
+        if let Some(new_warnings) = warnings.get(self.font_folder_warnings_reported..).filter(|warnings| !warnings.is_empty()) {
+            result.content.push(json!({"type": "text", "text": format!("Font folder:\n{}", new_warnings.join("\n"))}));
+            self.font_folder_warnings_reported = warnings.len();
         }
     }
 }

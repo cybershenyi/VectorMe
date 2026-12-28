@@ -10,7 +10,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 120
     env:
-      VECTORCRAFT_DISPLAY_VERSION: '0.25.004'
+      VECTORCRAFT_DISPLAY_VERSION: '0.27.005'
       VECTORCRAFT_REQUIRE_WINRES: '1'
       CARGO_PROFILE_RELEASE_LTO: 'false'
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
