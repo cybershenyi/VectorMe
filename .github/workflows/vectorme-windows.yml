@@ -1,0 +1,54 @@
+name: VectorMe Windows x64
+on:
+  push:
+    branches: [windows-vectorme]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      VECTORCRAFT_DISPLAY_VERSION: '0.25.004'
+      VECTORCRAFT_REQUIRE_WINRES: '1'
+      CARGO_PROFILE_RELEASE_LTO: 'false'
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          git config --global core.longpaths true
+          rustc --version
+          cargo build --locked --release --target x86_64-pc-windows-msvc -j 4 -p vectorcraft -p vectorcraft-cli -p vectorcraft-thumbnail-handler
+      - run: |
+          $v = $env:VECTORCRAFT_DISPLAY_VERSION
+          $bin = 'target/x86_64-pc-windows-msvc/release'
+          mkdir VectorMe,dist
+          Copy-Item "$bin/vectorcraft.exe" VectorMe/VectorMe.exe
+          Copy-Item "$bin/vectorcraft-cli.exe","$bin/vectorcraft_thumbnail_handler.dll",LICENSE-APACHE,LICENSE-MIT,ASSETS.md,README.md,NOTICE,CHANGELOG.md VectorMe
+          Copy-Item -Recurse licenses VectorMe
+          $info = (Get-Item VectorMe/VectorMe.exe).VersionInfo
+          if ($info.ProductName -ne 'VectorMe' -or $info.ProductVersion -ne $v) { throw 'Wrong app identity' }
+          $proc = Start-Process ./VectorMe/VectorMe.exe -ArgumentList '--version' -PassThru -Wait
+          if ($proc.ExitCode -ne 0) { throw 'Application failed' }
+          ./VectorMe/vectorcraft-cli.exe commands > commands.json
+          if ($LASTEXITCODE -ne 0) { throw 'CLI failed' }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$v" packaging/windows/VectorMe.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Setup failed' }
+          $check = "$env:RUNNER_TEMP\VectorMe"
+          $proc = Start-Process "./dist/VectorMe-$v-Windows-x64-Setup.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$check`"" -Wait -PassThru
+          if ($proc.ExitCode -ne 0 -or !(Test-Path "$check/VectorMe.exe")) { throw 'Install failed' }
+          & "$check/vectorcraft-cli.exe" run --cmd file.new --export "$env:RUNNER_TEMP/test.png"
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path "$env:RUNNER_TEMP/test.png")) { throw 'Export failed' }
+          Set-Content VectorMe/portable.txt 'VectorMe portable mode'
+          Compress-Archive VectorMe "dist/VectorMe-$v-Windows-x64-Portable.zip"
+          Get-FileHash dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VectorMe-Windows-x64
+          path: dist/VectorMe-*

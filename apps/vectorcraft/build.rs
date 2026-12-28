@@ -60,13 +60,22 @@ fn main() -> Result<(), String> {
     res.set_icon(build_channel::windows_icon_path(nightly))
         .set("ProductName", if nightly { "VectorCraft Nightly" } else { "VectorMe" })
         .set("FileDescription", if nightly { "VectorCraft Nightly vector illustration editor" } else { "VectorMe vector illustration editor" })
-        .set("CompanyName", "Learning Machines LLC")
+        .set("CompanyName", if nightly { "Learning Machines LLC" } else { "cybershenyi" })
         .set("LegalCopyright", "Copyright (c) the VectorCraft authors. MIT OR Apache-2.0.")
-        .set("OriginalFilename", "vectorcraft.exe")
-        .set("InternalName", "vectorcraft");
+        .set("OriginalFilename", if nightly { "vectorcraft.exe" } else { "VectorMe.exe" })
+        .set("InternalName", if nightly { "vectorcraft" } else { "VectorMe" });
     if nightly {
         // The Launcher verifies the PE ProductVersion against the exact feed identity, not FileVersion.
         res.set("ProductVersion", &built_version);
+    }
+    if !nightly {
+        res.set("ProductVersion", &built_version).set("FileVersion", &built_version);
+        let mut parts = built_version.split('.').map(str::parse::<u16>);
+        if let (Some(Ok(a)), Some(Ok(b)), Some(Ok(c)), None) = (parts.next(), parts.next(), parts.next(), parts.next()) {
+            let version = (u64::from(a) << 48) | (u64::from(b) << 32) | (u64::from(c) << 16);
+            res.set_version_info(winresource::VersionInfo::FILEVERSION, version)
+                .set_version_info(winresource::VersionInfo::PRODUCTVERSION, version);
+        }
     }
     if let Err(e) = res.compile() {
         if std::env::var_os("VECTORCRAFT_REQUIRE_WINRES").is_some() {
