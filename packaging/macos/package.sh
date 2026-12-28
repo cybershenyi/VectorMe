@@ -195,7 +195,7 @@ printf 'APPL????' >"$APP/Contents/PkgInfo"
 # The craft-fonts fonts' licenses go in Resources with the other documentation.
 copy_docs "$APP/Contents/Resources"
 # The fonts the programs in Contents/MacOS read from ../Resources/fonts.
-write_font_folder "$APP/Contents/Resources/fonts" "$APP/Contents/MacOS/VectorCraft" "$APP/Contents/MacOS/vectorcraft-cli"
+write_font_folder "$APP/Contents/Resources/fonts" "$APP/Contents/MacOS/$APP_EXECUTABLE" "$APP/Contents/MacOS/vectorcraft-cli"
 
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
 bash "$HERE/quicklook/stage.sh" "$APP" "$WORK/bin" "$VERSION"

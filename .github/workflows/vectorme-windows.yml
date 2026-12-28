@@ -11,6 +11,7 @@ jobs:
     timeout-minutes: 120
     env:
       VECTORCRAFT_DISPLAY_VERSION: '0.27.005'
+      VECTORCRAFT_PACKAGED: '1'
       VECTORCRAFT_REQUIRE_WINRES: '1'
       CARGO_PROFILE_RELEASE_LTO: 'false'
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
@@ -30,6 +31,8 @@ jobs:
           Copy-Item "$bin/vectorcraft.exe" VectorMe/VectorMe.exe
           Copy-Item "$bin/vectorcraft-cli.exe","$bin/vectorcraft_thumbnail_handler.dll",LICENSE-APACHE,LICENSE-MIT,ASSETS.md,README.md,NOTICE,CHANGELOG.md VectorMe
           Copy-Item -Recurse licenses VectorMe
+          cargo run -q --locked -p xtask --target x86_64-pc-windows-msvc -- font-folder --packaged VectorMe/fonts VectorMe/VectorMe.exe VectorMe/vectorcraft-cli.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Font staging failed' }
           $info = (Get-Item VectorMe/VectorMe.exe).VersionInfo
           if ($info.ProductName -ne 'VectorMe' -or $info.ProductVersion -ne $v) { throw 'Wrong app identity' }
           $proc = Start-Process ./VectorMe/VectorMe.exe -ArgumentList '--version' -PassThru -Wait
