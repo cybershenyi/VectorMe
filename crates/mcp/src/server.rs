@@ -154,11 +154,7 @@ pub(crate) fn stateless_request(method: &str, params: &Value) -> Option<Result<V
         "prompts/list" => Ok(prompts::list()),
         "prompts/get" => {
             let name = params.get("name").and_then(Value::as_str);
-            let mut args = params.get("arguments").cloned().unwrap_or(Value::Null);
-                let target = args.as_object_mut().and_then(|m| m.remove("vectorMeDocument"));
-                if target.as_ref().is_some_and(|v| v.as_str().unwrap_or("").is_empty()) {
-                    return Err((INVALID_PARAMS, "Invalid vectorMeDocument".into()));
-                }
+            let args = params.get("arguments").cloned().unwrap_or(Value::Null);
             match name {
                 Some(name) => prompts::get(name, &args).map_err(|e| (INVALID_PARAMS, e)),
                 None => Err((INVALID_PARAMS, "missing prompt `name`".to_string())),
@@ -484,7 +480,11 @@ impl Server {
             }
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).ok_or((INVALID_PARAMS, "missing tool `name`".to_string()))?;
-                let args = params.get("arguments").cloned().unwrap_or(Value::Null);
+                let mut args = params.get("arguments").cloned().unwrap_or(Value::Null);
+                let target = args.as_object_mut().and_then(|m| m.remove("vectorMeDocument"));
+                if target.as_ref().is_some_and(|v| v.as_str().unwrap_or("").is_empty()) {
+                    return Err((INVALID_PARAMS, "Invalid vectorMeDocument".into()));
+                }
                 if let Some(arguments) = args.as_object() {
                     crate::tools::check_tool_arguments(name, arguments).map_err(|e| (INVALID_PARAMS, e))?;
                 }
