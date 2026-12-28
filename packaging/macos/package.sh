@@ -42,6 +42,11 @@ IDENTITY="${MACOS_SIGN_IDENTITY:--}"
 APP_NAME="VectorMe"
 ZH_NAME="VectorMe"
 if [[ -n "${VECTORCRAFT_BETA:-}" ]]; then
+  # Accept VERSION=x.y.z-betaN, or an explicit positive beta number.
+  number="${VECTORCRAFT_BETA_NUMBER:-${VERSION##*-beta}}"
+  [[ "$number" =~ ^[1-9][0-9]*$ ]] || { echo 'Set VECTORCRAFT_BETA_NUMBER to the beta sequence number' >&2; exit 2; }
+  VERSION="${VERSION%%-beta*}-beta$number"
+  export VECTORCRAFT_DISPLAY_VERSION="${VERSION%%-beta*} Beta $number"
   APP_NAME+=" Beta"
   ZH_NAME+=" Beta"
 fi
@@ -161,7 +166,14 @@ cp "$WORK/bin/vectorcraft" "$APP/Contents/MacOS/$APP_EXECUTABLE"
 # The CLI too, beside the app: the ArtCraft Launcher finds `vectorcraft-cli` next to the app's
 # executable and registers `vectorcraft-cli mcp` for agents.
 cp "$WORK/bin/vectorcraft-cli" "$APP/Contents/MacOS/vectorcraft-cli"
-cp "$ROOT/assets/app-icon/vectornohelp.icns" "$APP/Contents/Resources/VectorMe.icns"
+icon="$ROOT/assets/app-icon/vectornohelp.icns"
+if [[ -n "${VECTORCRAFT_BETA:-}" ]]; then
+  iconutil -c iconset "$icon" -o "$WORK/Beta.iconset"
+  xcrun swift "$HERE/beta-icon.swift" "$WORK/Beta.iconset/"*.png
+  iconutil -c icns "$WORK/Beta.iconset" -o "$WORK/Beta.icns"
+  icon="$WORK/Beta.icns"
+fi
+cp "$icon" "$APP/Contents/Resources/VectorMe.icns"
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@SHORT_VERSION@/$SHORT_VERSION/g" \
   -e "s/@BUILD_SHA@/${VECTORCRAFT_BUILD_SHA:-unknown}/g" \
   "$HERE/Info.plist.in" >"$APP/Contents/Info.plist"
