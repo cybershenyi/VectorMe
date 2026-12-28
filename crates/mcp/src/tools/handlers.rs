@@ -470,7 +470,7 @@ pub(super) fn screenshot(b: &mut dyn Backend, a: &Args) -> Result<ToolResult, St
         }
         b.call("ui.render", p)?
     };
-    let png = match r.get("pngBase64").and_then(Value::as_str) {
+    let png = match r.get("pngBase64").or_else(|| r.get("base64")).and_then(Value::as_str) {
         Some(b64) => vectorcraft_format::base64_decode(b64).ok_or("the backend returned bad base64")?,
         // An app from before `data` wrote the file without sending the image: read it back
         // (loopback: the same machine).

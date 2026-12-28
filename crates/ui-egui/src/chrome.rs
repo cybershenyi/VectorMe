@@ -582,7 +582,11 @@ fn mcp_button(app: &mut VectorcraftApp, ui: &mut Ui) {
         .on_disabled_hover_text("请先打开文档")
         .on_hover_text(if live { "复制当前文档的 MCP 指令" } else { "请先在设置中启用 MCP" });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, "复制给 AI"));
-    let color = ui.style().interact(&response).fg_stroke.color;
+    let env = craft::ui::runtime::env::Env::of(ui);
+    let color = craft::ui::style::rgba_color(env.tokens.tokens().color.text.normal);
+    if enabled && response.hovered() {
+        ui.painter().rect_filled(response.rect, 4., color.gamma_multiply(0.12));
+    }
     let origin = response.rect.center() - egui::vec2(32., 9.6);
     static LINES: std::sync::OnceLock<Vec<Vec<egui::Vec2>>> = std::sync::OnceLock::new();
     let lines = LINES.get_or_init(|| {
